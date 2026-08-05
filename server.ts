@@ -19,6 +19,40 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+// ============================================================
+// Security Rate Limiter State for OTP & Authentication
+// ============================================================
+interface RateLimitRecord {
+  lastSent: number;
+  hourlyCount: number;
+  hourlyResetTime: number;
+}
+
+const emailOtpRateLimit = new Map<string, RateLimitRecord>();
+const ipOtpRateLimit = new Map<string, RateLimitRecord>();
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "tempmail.com", "temp-mail.org", "10minutemail.com", "guerrillamail.com",
+  "mailinator.com", "yopmail.com", "trashmail.com", "dispostable.com",
+  "getnada.com", "sharklasers.com", "fakemailgenerator.com", "throwawaymail.com",
+  "emailondemand.net", "mytrashmail.com", "mohmal.com", "tempmailo.com"
+]);
+
+// Periodic cleanup of stale rate-limiting records (every 15 minutes)
+setInterval(() => {
+  const now = Date.now();
+  for (const [email, record] of emailOtpRateLimit.entries()) {
+    if (now > record.hourlyResetTime) {
+      emailOtpRateLimit.delete(email);
+    }
+  }
+  for (const [ip, record] of ipOtpRateLimit.entries()) {
+    if (now > record.hourlyResetTime) {
+      ipOtpRateLimit.delete(ip);
+    }
+  }
+}, 15 * 60 * 1000);
+
 async function sendOTPEmail(email: string, otp: string, actionType: "signup" | "login") {
   const cleanEmail = email.trim().toLowerCase();
   const subject = actionType === "signup" 
@@ -522,6 +556,71 @@ app.post("/api/auth/send-otp", async (req, res) => {
     return res.status(400).json({ error: "البريد الإلكتروني المدخل غير صحيح" });
   }
 
+  // 1. Disposable Email Filter
+  const domain = cleanEmail.split("@")[1];
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+    return res.status(400).json({ error: "⚠️ غير مسموح باستخدام عناوين البريد الإلكتروني المؤقتة أو الوهمية." });
+  }
+
+  // 2. Client IP & Rate Limiting Checks
+  const clientIp = (req.headers["x-forwarded-for"] as string || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
+  const now = Date.now();
+
+  // 2a. Per-IP Rate Limit (Max 10 OTP requests / hour per IP)
+  const ipRec = ipOtpRateLimit.get(clientIp);
+  if (ipRec) {
+    if (now > ipRec.hourlyResetTime) {
+      ipRec.hourlyCount = 0;
+      ipRec.hourlyResetTime = now + 60 * 60 * 1000;
+    }
+    if (ipRec.hourlyCount >= 10) {
+      return res.status(429).json({ error: "⚠️ تم حظر طلبات التحقق من هذا العنوان مؤقتاً لكثرة المحاولات. يرجى المحاولة بعد ساعة." });
+    }
+  }
+
+  // 2b. Per-Email Rate Limit (60s Cooldown + Max 5 OTP requests / hour)
+  const emailRec = emailOtpRateLimit.get(cleanEmail);
+  if (emailRec) {
+    if (now - emailRec.lastSent < 60 * 1000) {
+      const remainingSec = Math.ceil((60 * 1000 - (now - emailRec.lastSent)) / 1000);
+      return res.status(429).json({ error: `⚠️ يرجى الانتظار ${remainingSec} ثانية قبل طلب رمز تحقق جديد لبريدك الإلكتروني.` });
+    }
+
+    if (now > emailRec.hourlyResetTime) {
+      emailRec.hourlyCount = 0;
+      emailRec.hourlyResetTime = now + 60 * 60 * 1000;
+    }
+
+    if (emailRec.hourlyCount >= 5) {
+      return res.status(429).json({ error: "⚠️ تم تجاوز الحد الأقصى لطلبات رمز التحقق (5 طلبات بالساعة). يرجى المحاولة لاحقاً." });
+    }
+  }
+
+  // 3. CAPTCHA Verification if TURNSTILE_SECRET_KEY is configured
+  if (process.env.TURNSTILE_SECRET_KEY) {
+    const captchaToken = req.body.captchaToken || req.headers["x-turnstile-token"];
+    if (!captchaToken) {
+      return res.status(400).json({ error: "⚠️ يرجى تأكيد إختبار الأمان (CAPTCHA) أولاً." });
+    }
+    try {
+      const verifyRes = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          secret: process.env.TURNSTILE_SECRET_KEY,
+          response: captchaToken,
+          remoteip: clientIp,
+        }),
+      });
+      const verifyData: any = await verifyRes.json();
+      if (!verifyData.success) {
+        return res.status(400).json({ error: "⚠️ فشل إختبار الأمان (CAPTCHA)، يرجى إعادة محاولة التحقق." });
+      }
+    } catch (cErr) {
+      console.error("Turnstile verification error:", cErr);
+    }
+  }
+
   try {
     if (actionType === "signup") {
       const check = await pool.query(
@@ -555,6 +654,29 @@ app.post("/api/auth/send-otp", async (req, res) => {
     );
 
     const emailSent = await sendOTPEmail(cleanEmail, otpCode, actionType);
+
+    // Record rate limits upon OTP generation
+    if (emailRec) {
+      emailRec.lastSent = now;
+      emailRec.hourlyCount += 1;
+    } else {
+      emailOtpRateLimit.set(cleanEmail, {
+        lastSent: now,
+        hourlyCount: 1,
+        hourlyResetTime: now + 60 * 60 * 1000,
+      });
+    }
+
+    if (ipRec) {
+      ipRec.lastSent = now;
+      ipRec.hourlyCount += 1;
+    } else {
+      ipOtpRateLimit.set(clientIp, {
+        lastSent: now,
+        hourlyCount: 1,
+        hourlyResetTime: now + 60 * 60 * 1000,
+      });
+    }
 
     res.json({
       success: true,
