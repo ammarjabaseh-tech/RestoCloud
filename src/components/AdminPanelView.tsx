@@ -5,6 +5,8 @@ import { compressAndProcessImage } from "../utils/imageCompressor";
 import { TenantUsersView } from "./TenantUsersView";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from "recharts";
 import { 
+  Loader2,
+  CheckCircle2,
   Store, 
   Palette, 
   Utensils, 
@@ -406,6 +408,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [showCountryDropdown, setShowCountryDropdown] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
+  // Image Upload Loading & Feedback States
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadingItemImage, setUploadingItemImage] = useState(false);
+  const [uploadingCatIcon, setUploadingCatIcon] = useState(false);
+
+  const [logoSuccess, setLogoSuccess] = useState(false);
+  const [bannerSuccess, setBannerSuccess] = useState(false);
+  const [itemImageSuccess, setItemImageSuccess] = useState(false);
+  const [catIconSuccess, setCatIconSuccess] = useState(false);
+
+  const [globalUploadToast, setGlobalUploadToast] = useState<string | null>(null);
+
   // Sync state when tenant prop changes (e.g. on save or tenant switch)
   React.useEffect(() => {
     setNameAr(tenant.nameAr);
@@ -612,11 +627,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadingLogo(true);
+      setLogoSuccess(false);
       try {
         const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1000, maxHeight: 1000, quality: 0.8 });
         setLogo(compressedBase64);
+        setLogoSuccess(true);
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع شعار المطعم بنجاح!' : lang === 'tr' ? '✅ Logosu başarıyla yüklendi!' : '✅ Logo image uploaded successfully!');
+        setTimeout(() => setLogoSuccess(false), 4000);
+        setTimeout(() => setGlobalUploadToast(null), 4000);
       } catch (err: any) {
         alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
+      } finally {
+        setUploadingLogo(false);
       }
     }
   };
@@ -624,11 +647,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const handleItemImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadingItemImage(true);
+      setItemImageSuccess(false);
       try {
         const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.8 });
         setItemImage(compressedBase64);
+        setItemImageSuccess(true);
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع صورة الطبق بنجاح!' : lang === 'tr' ? '✅ Yemek resmi başarıyla yüklendi!' : '✅ Dish image uploaded successfully!');
+        setTimeout(() => setItemImageSuccess(false), 4000);
+        setTimeout(() => setGlobalUploadToast(null), 4000);
       } catch (err: any) {
         alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
+      } finally {
+        setUploadingItemImage(false);
       }
     }
   };
@@ -636,11 +667,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const handleCategoryIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadingCatIcon(true);
+      setCatIconSuccess(false);
       try {
         const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 500, maxHeight: 500, quality: 0.8 });
         setNewCatIcon(compressedBase64);
+        setCatIconSuccess(true);
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع صورة القسم بنجاح!' : lang === 'tr' ? '✅ Kategori simgesi başarıyla yüklendi!' : '✅ Category image uploaded successfully!');
+        setTimeout(() => setCatIconSuccess(false), 4000);
+        setTimeout(() => setGlobalUploadToast(null), 4000);
       } catch (err: any) {
         alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
+      } finally {
+        setUploadingCatIcon(false);
       }
     }
   };
@@ -648,11 +687,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const handleBannerImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadingBanner(true);
+      setBannerSuccess(false);
       try {
         const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1600, maxHeight: 1000, quality: 0.8 });
         setBannerImage(compressedBase64);
+        setBannerSuccess(true);
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع صورة غلاف المنيو بنجاح!' : lang === 'tr' ? '✅ Menü kapak resmi başarıyla yüklendi!' : '✅ Menu banner uploaded successfully!');
+        setTimeout(() => setBannerSuccess(false), 4000);
+        setTimeout(() => setGlobalUploadToast(null), 4000);
       } catch (err: any) {
         alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
+      } finally {
+        setUploadingBanner(false);
       }
     }
   };
@@ -706,7 +753,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="space-y-6 animate-in fade-in duration-200 relative" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {/* Floating Global Upload Confirmation Toast */}
+      {globalUploadToast && (
+        <div className="fixed top-6 left-1/2 transform -translate-x-1/2 z-50 bg-emerald-600 text-white font-bold text-xs px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 animate-in slide-in-from-top duration-300">
+          <CheckCircle2 className="w-5 h-5 text-white animate-pulse shrink-0" />
+          <span>{globalUploadToast}</span>
+        </div>
+      )}
       
       {/* Top Banner & Tabs */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col gap-4">
@@ -1018,8 +1072,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                           </div>
                         </td>
 
-                        <td className="p-4 text-xs text-slate-600 dark:text-slate-400 font-sans">
-                          {item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15} {lang === 'ar' ? 'دقيقة' : lang === 'tr' ? 'dakika' : 'mins'}
+                        <td className="p-4 text-xs font-sans">
+                          {item.preparationTimeMin === 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-500/20">
+                              <span>⚡</span>
+                              <span>{lang === 'ar' ? 'جاهز للبيع' : lang === 'tr' ? 'Satışa Hazır' : 'Ready'}</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 dark:text-slate-400">
+                              {item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15} {lang === 'ar' ? 'دقيقة' : lang === 'tr' ? 'dakika' : 'mins'}
+                            </span>
+                          )}
                         </td>
 
                         <td className="p-4">
@@ -1492,16 +1555,43 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-450 mb-1">{lang === 'ar' ? 'أو ارفع صورة الشعار الخاص بمطعمك' : 'Or Upload Logo Image'}</label>
-                    <label className="w-full  cursor-pointer bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-white font-bold text-xs py-1.5 px-3 rounded-lg flex items-center justify-center gap-2 shadow-3xs transition-all">
-                      <Upload className="w-3.5 h-3.5 shrink-0" />
-                      <span>{lang === 'ar' ? '📂 اختيار ملف شعار' : '📂 Choose Logo Image'}</span>
+                    <label className={`w-full cursor-pointer font-bold text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-2 shadow-2xs transition-all ${
+                      uploadingLogo 
+                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-amber-800 dark:text-amber-300' 
+                        : logoSuccess 
+                        ? 'bg-emerald-100 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-300 ring-2 ring-emerald-500/20' 
+                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-white'
+                    }`}>
+                      {uploadingLogo ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0 text-amber-600" />
+                          <span>{lang === 'ar' ? '⏳ جاري رفع ومعالجة الشعار...' : '⏳ Uploading logo...'}</span>
+                        </>
+                      ) : logoSuccess ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400 animate-bounce" />
+                          <span>{lang === 'ar' ? '✅ تم رفع الشعار بنجاح!' : '✅ Logo Uploaded!'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4 shrink-0" />
+                          <span>{lang === 'ar' ? '📂 اختيار ملف الشعار' : '📂 Choose Logo Image'}</span>
+                        </>
+                      )}
                       <input
                         type="file"
                         accept="image/*"
                         onChange={handleLogoUpload}
+                        disabled={uploadingLogo}
                         className="hidden"
                       />
                     </label>
+                    {(logo?.startsWith("data:") || logo?.startsWith("http")) && !logoSuccess && !uploadingLogo && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'تم تعيين صورة الشعار بنجاح' : 'Logo image set'}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1543,16 +1633,43 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     )}
                   </div>
 
-                  <label className="w-full cursor-pointer bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-850 dark:text-white font-bold text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-2 shadow-3xs transition-all">
-                    <Upload className="w-3.5 h-3.5 shrink-0" />
-                    <span>{lang === 'ar' ? '📂 رفع صورة غلاف مخصصة' : '📂 Upload Custom Cover'}</span>
+                  <label className={`w-full cursor-pointer font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 shadow-2xs transition-all ${
+                    uploadingBanner 
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-amber-800 dark:text-amber-300' 
+                      : bannerSuccess 
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-300 ring-2 ring-emerald-500/20' 
+                      : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-850 dark:text-white'
+                  }`}>
+                    {uploadingBanner ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0 text-amber-600" />
+                        <span>{lang === 'ar' ? '⏳ جاري رفع ومعالجة الغلاف...' : '⏳ Uploading cover...'}</span>
+                      </>
+                    ) : bannerSuccess ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400 animate-bounce" />
+                        <span>{lang === 'ar' ? '✅ تم رفع صورة الغلاف بنجاح!' : '✅ Cover Uploaded!'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 shrink-0" />
+                        <span>{lang === 'ar' ? '📂 رفع صورة غلاف مخصصة' : '📂 Upload Custom Cover'}</span>
+                      </>
+                    )}
                     <input
                       type="file"
                       accept="image/*"
                       onChange={handleBannerImageUpload}
+                      disabled={uploadingBanner}
                       className="hidden"
                     />
                   </label>
+                  {bannerImage && !bannerSuccess && !uploadingBanner && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'صورة الغلاف محددة بنجاح' : 'Cover image active'}</span>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-500 mb-1">{lang === 'ar' ? 'أو اختر غلافاً جاهزاً عالي الجودة بنقرة واحدة:' : 'Or Select Premium Cover:'}</label>
@@ -2090,16 +2207,43 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="flex flex-col items-start">
                     <label className="block text-[11px] font-black text-slate-650 dark:text-slate-405 mb-1.5">صورة الطبق (Item Image)</label>
-                  <label className="w-full cursor-pointer bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all transform hover:-translate-y-0.5 text-center">
-                    <Upload className="w-4 h-4 shrink-0 animate-bounce" />
-                    <span>{lang === 'ar' ? '📂 رفع صورة الطبق من جهازك' : '📂 Upload Dish Image'}</span>
+                  <label className={`w-full cursor-pointer font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all text-center ${
+                    uploadingItemImage 
+                      ? 'bg-amber-500 text-white animate-pulse' 
+                      : itemImageSuccess 
+                      ? 'bg-emerald-600 text-white ring-2 ring-emerald-400' 
+                      : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white'
+                  }`}>
+                    {uploadingItemImage ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>{lang === 'ar' ? '⏳ جاري رفع ومعالجة صورة الطبق...' : '⏳ Uploading dish image...'}</span>
+                      </>
+                    ) : itemImageSuccess ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-white animate-bounce" />
+                        <span>{lang === 'ar' ? '✅ تم رفع صورة الطبق بنجاح!' : '✅ Dish Image Uploaded!'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 shrink-0" />
+                        <span>{lang === 'ar' ? '📂 رفع صورة الطبق من جهازك' : '📂 Upload Dish Image'}</span>
+                      </>
+                    )}
                     <input
                       type="file"
                       accept="image/*"
                       onChange={handleItemImageUpload}
+                      disabled={uploadingItemImage}
                       className="hidden"
                     />
                   </label>
+                  {(itemImage?.startsWith("data:") || itemImage?.startsWith("http")) && !itemImageSuccess && !uploadingItemImage && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تم اختيار صورة الطبق بنجاح' : 'Dish image selected'}</span>
+                    </div>
+                  )}
                   
                   {/* Curated Dish Image Templates */}
                   <div className="mt-2 space-y-1.5">
@@ -2153,14 +2297,39 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col items-start">
-                    <label className="block text-[11px] font-black text-slate-650 dark:text-slate-400 mb-1">مدة التحضير المتوقعة (بالدقائق)</label>
-                  <input
-                    type="number"
-                    value={itemPrep}
-                    onChange={(e) => setItemPrep(e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-xl border border-slate-250 dark:border-slate-700 bg-white dark:bg-slate-850 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  />
+                <div className="flex flex-col items-start gap-1.5 w-full">
+                  <div className="flex items-center justify-between w-full">
+                    <label className="block text-[11px] font-black text-slate-650 dark:text-slate-400">
+                      {lang === 'ar' ? 'مدة التحضير المتوقعة (بالدقائق)' : lang === 'tr' ? 'Tahmini Hazırlık Süresi (Dk)' : 'Estimated Prep Time (Mins)'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setItemPrep("0")}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer flex items-center gap-1.5 border ${
+                        itemPrep === "0" 
+                          ? "bg-emerald-500 text-white border-emerald-600 shadow-xs" 
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                      }`}
+                    >
+                      <span>⚡</span>
+                      <span>{lang === 'ar' ? 'جاهز للبيع (بدون تحضير)' : lang === 'tr' ? '⚡ Satışa Hazır (0 Dk)' : '⚡ Ready for Sale (0 Mins)'}</span>
+                    </button>
+                  </div>
+                  <div className="relative w-full">
+                    <input
+                      type="number"
+                      min="0"
+                      value={itemPrep}
+                      onChange={(e) => setItemPrep(e.target.value)}
+                      placeholder="0"
+                      className="w-full h-10 px-3.5 rounded-xl border border-slate-250 dark:border-slate-700 bg-white dark:bg-slate-850 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    />
+                    {itemPrep === "0" && (
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                        ⚡ {lang === 'ar' ? 'منتج جاهز فوراً' : lang === 'tr' ? 'Hazır Ürün' : 'Instant Item'}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -2269,13 +2438,34 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     className="flex-1 px-2 py-1 rounded-md text-[11px] border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-bold text-center outline-none"
                     placeholder={lang === 'ar' ? "مثال: 🍔" : "E.g. 🍔"}
                   />
-                  <label className="cursor-pointer bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-[10px] px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? '📂 رفع صورة القسم' : '📂 Upload Image'}</span>
+                  <label className={`cursor-pointer font-bold text-[10px] px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all shrink-0 ${
+                    uploadingCatIcon 
+                      ? 'bg-amber-500 text-white' 
+                      : catIconSuccess 
+                      ? 'bg-emerald-600 text-white ring-2 ring-emerald-400' 
+                      : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white'
+                  }`}>
+                    {uploadingCatIcon ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>{lang === 'ar' ? '⏳ جاري الرفع...' : '⏳ Uploading...'}</span>
+                      </>
+                    ) : catIconSuccess ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-white" />
+                        <span>{lang === 'ar' ? '✅ تم الرفع!' : '✅ Uploaded!'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? '📂 رفع صورة القسم' : '📂 Upload Image'}</span>
+                      </>
+                    )}
                     <input
                       type="file"
                       accept="image/*"
                       onChange={handleCategoryIconUpload}
+                      disabled={uploadingCatIcon}
                       className="hidden"
                     />
                   </label>

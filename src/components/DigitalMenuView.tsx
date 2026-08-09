@@ -817,7 +817,14 @@ export const DigitalMenuView: React.FC<DigitalMenuViewProps> = ({
                       </span>
                       <span className="text-[9px] text-slate-400 flex items-center gap-0.5 mt-0.5">
                         <Clock className="w-2.5 h-2.5" />
-                        <span>{item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15} {translations[lang].preparationTime}</span>
+                        {item.preparationTimeMin === 0 ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5">
+                            <span>⚡</span>
+                            <span>{lang === 'ar' ? 'جاهز للبيع' : lang === 'tr' ? 'Satışa Hazır' : 'Ready'}</span>
+                          </span>
+                        ) : (
+                          <span>{item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15} {translations[lang].preparationTime}</span>
+                        )}
                       </span>
                     </div>
 
@@ -1159,7 +1166,16 @@ export const DigitalMenuView: React.FC<DigitalMenuViewProps> = ({
                   <span className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl font-medium">
                     <Clock className="w-4 h-4 text-emerald-500" />
                     <span>
-                      {lang === 'ar' ? `مدة التحضير: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} دقيقة` : lang === 'tr' ? `Hazırlık: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} dk` : `Prep time: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} mins`}
+                      {selectedItemDetail.preparationTimeMin === 0 ? (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
+                          <span>⚡</span>
+                          <span>{lang === 'ar' ? 'منتج جاهز للبيع (بدون تحضير)' : lang === 'tr' ? 'Satışa Hazır Ürün' : 'Ready for sale'}</span>
+                        </span>
+                      ) : (
+                        <span>
+                          {lang === 'ar' ? `مدة التحضير: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} دقيقة` : lang === 'tr' ? `Hazırlık: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} dk` : `Prep time: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} mins`}
+                        </span>
+                      )}
                     </span>
                   </span>
                   {selectedItemDetail.calories && (
