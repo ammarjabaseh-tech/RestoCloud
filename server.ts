@@ -1368,7 +1368,7 @@ app.post("/api/tenants/:tenantId/items", async (req, res) => {
        Number(b.price) || 0, Number(b.costPrice) || Math.round((Number(b.price) || 0) * 0.4),
        Number(b.calories) || null,
        b.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80",
-       b.isAvailable !== false, b.isBestSeller === true, Number(b.preparationTimeMin) || 15]
+       b.isAvailable !== false, b.isBestSeller === true, b.preparationTimeMin !== undefined && b.preparationTimeMin !== null && !isNaN(Number(b.preparationTimeMin)) ? Number(b.preparationTimeMin) : 15]
     );
     res.status(201).json(mapMenuItem(result.rows[0]));
   } catch (err: any) {

@@ -483,7 +483,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setItemCost(item.costPrice.toString());
       setItemCat(item.categoryId);
       setItemImage(item.image);
-      setItemPrep((item.preparationTimeMin || 15).toString());
+      setItemPrep((item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15).toString());
       setItemBestSeller(item.isBestSeller || false);
       setItemAvailable(item.isAvailable);
     } else {
@@ -524,7 +524,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       costPrice: Number(itemCost) || Math.round(Number(itemPrice) * 0.4),
       categoryId: itemCat || categories[0]?.id,
       image: itemImage,
-      preparationTimeMin: Number(itemPrep) || 15,
+      preparationTimeMin: itemPrep !== "" && !isNaN(Number(itemPrep)) ? Number(itemPrep) : 15,
       isBestSeller: itemBestSeller,
       isAvailable: itemAvailable
     };
@@ -580,7 +580,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       themeColor,
       phone: combinedPhone,
       address,
-      taxRate: Number(taxRate) || 15,
+      taxRate: taxRate !== "" && !isNaN(Number(taxRate)) ? Number(taxRate) : 15,
       wifiPassword: wifiPass,
       wifiName: wifiName,
       currency,
@@ -878,7 +878,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               </button>
               <button
                 onClick={() => openItemModal()}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl ${theme.primaryBg} ${theme.primaryHover} text-white font-bold text-xs shadow-lg transition-all transform hover:-translate-y-0.5 cursor-pointer`}
+                className={`px-5 py-2.5 rounded-xl ${theme.primaryBg} ${theme.primaryHover} text-white font-bold text-xs shadow-lg transition-all transform hover:-translate-y-0.5 cursor-pointer flex items-center gap-2`}
               >
                 <Plus className="w-4 h-4" />
                 <span>{lang === 'ar' ? 'إضافة طبق / صنف جديد' : lang === 'tr' ? 'Yeni Yemek/Ürün Ekle' : 'Add New Item'}</span>
@@ -1019,7 +1019,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                         </td>
 
                         <td className="p-4 text-xs text-slate-600 dark:text-slate-400 font-sans">
-                          {item.preparationTimeMin || 15} {lang === 'ar' ? 'دقيقة' : lang === 'tr' ? 'dakika' : 'mins'}
+                          {item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15} {lang === 'ar' ? 'دقيقة' : lang === 'tr' ? 'dakika' : 'mins'}
                         </td>
 
                         <td className="p-4">

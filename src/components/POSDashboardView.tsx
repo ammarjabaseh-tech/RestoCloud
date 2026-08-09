@@ -856,7 +856,7 @@ export const POSDashboardView: React.FC<POSDashboardViewProps> = ({
     return cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   }, [cart]);
 
-  const taxRate = tenant.taxRate || 15;
+  const taxRate = tenant.taxRate !== undefined && tenant.taxRate !== null ? tenant.taxRate : 15;
   const taxAmount = useMemo(() => {
     return Number(((subtotal * taxRate) / 100).toFixed(2));
   }, [subtotal, taxRate]);

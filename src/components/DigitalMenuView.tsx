@@ -247,7 +247,7 @@ export const DigitalMenuView: React.FC<DigitalMenuViewProps> = ({
     return cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   }, [cart]);
 
-  const taxRate = tenant.taxRate || 15;
+  const taxRate = tenant.taxRate !== undefined && tenant.taxRate !== null ? tenant.taxRate : 15;
   const taxAmount = useMemo(() => {
     return Number(((subtotal * taxRate) / 100).toFixed(2));
   }, [subtotal, taxRate]);
@@ -817,7 +817,7 @@ export const DigitalMenuView: React.FC<DigitalMenuViewProps> = ({
                       </span>
                       <span className="text-[9px] text-slate-400 flex items-center gap-0.5 mt-0.5">
                         <Clock className="w-2.5 h-2.5" />
-                        <span>{item.preparationTimeMin || 15} {translations[lang].preparationTime}</span>
+                        <span>{item.preparationTimeMin !== undefined && item.preparationTimeMin !== null ? item.preparationTimeMin : 15} {translations[lang].preparationTime}</span>
                       </span>
                     </div>
 
@@ -1159,7 +1159,7 @@ export const DigitalMenuView: React.FC<DigitalMenuViewProps> = ({
                   <span className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl font-medium">
                     <Clock className="w-4 h-4 text-emerald-500" />
                     <span>
-                      {lang === 'ar' ? `مدة التحضير: ${selectedItemDetail.preparationTimeMin || 15} دقيقة` : lang === 'tr' ? `Hazırlık: ${selectedItemDetail.preparationTimeMin || 15} dk` : `Prep time: ${selectedItemDetail.preparationTimeMin || 15} mins`}
+                      {lang === 'ar' ? `مدة التحضير: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} دقيقة` : lang === 'tr' ? `Hazırlık: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} dk` : `Prep time: ${selectedItemDetail.preparationTimeMin !== undefined && selectedItemDetail.preparationTimeMin !== null ? selectedItemDetail.preparationTimeMin : 15} mins`}
                     </span>
                   </span>
                   {selectedItemDetail.calories && (
