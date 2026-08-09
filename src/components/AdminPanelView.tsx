@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Tenant, Category, MenuItem, RestaurantTable, ThemeColor, Printer, PurchaseRecord, ExpenseRecord, CashShift, Order } from "../types";
 import { getThemeClasses } from "../utils/theme";
+import { compressAndProcessImage } from "../utils/imageCompressor";
 import { TenantUsersView } from "./TenantUsersView";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from "recharts";
 import { 
@@ -365,7 +366,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       alert("❌ حدث خطأ بالاتصال بالخادم");
     }
   };
-  
+
   // Item Modal State
   const [showItemModal, setShowItemModal] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -608,71 +609,51 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert("حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 2 ميجابايت.");
-        return;
+      try {
+        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1000, maxHeight: 1000, quality: 0.8 });
+        setLogo(compressedBase64);
+      } catch (err: any) {
+        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (reader.result) {
-          setLogo(reader.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
     }
   };
 
-  const handleItemImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleItemImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert(lang === 'ar' ? 'حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 2 ميجابايت.' : 'Image size is too large. Please select an image under 2MB.');
-        return;
+      try {
+        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.8 });
+        setItemImage(compressedBase64);
+      } catch (err: any) {
+        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (reader.result) {
-          setItemImage(reader.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
     }
   };
 
-  const handleCategoryIconUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCategoryIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert(lang === 'ar' ? 'حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 2 ميجابايت.' : 'Image size is too large. Please select an image under 2MB.');
-        return;
+      try {
+        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 500, maxHeight: 500, quality: 0.8 });
+        setNewCatIcon(compressedBase64);
+      } catch (err: any) {
+        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (reader.result) {
-          setNewCatIcon(reader.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
     }
   };
 
-  const handleBannerImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBannerImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 3 * 1024 * 1024) {
-        alert(lang === 'ar' ? 'حجم الغلاف كبير جداً، يرجى اختيار صورة أقل من 3 ميجابايت.' : 'Cover photo is too large. Please select an image under 3MB.');
-        return;
+      try {
+        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1600, maxHeight: 1000, quality: 0.8 });
+        setBannerImage(compressedBase64);
+      } catch (err: any) {
+        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (reader.result) {
-          setBannerImage(reader.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
     }
   };
 
