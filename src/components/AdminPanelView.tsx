@@ -47,6 +47,7 @@ import {
   Lock
 } from "lucide-react";
 import { QRCodeModal } from "./QRCodeModal";
+import { ImageCropModal } from "./ImageCropModal";
 import { RestaurantLogo } from "./RestaurantLogo";
 
 const adminTranslations = {
@@ -421,6 +422,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const [globalUploadToast, setGlobalUploadToast] = useState<string | null>(null);
 
+  // Image Cropper Modal State
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
+  const [cropTarget, setCropTarget] = useState<"logo" | "banner" | "item" | "category">("logo");
+
   // Sync state when tenant prop changes (e.g. on save or tenant switch)
   React.useEffect(() => {
     setNameAr(tenant.nameAr);
@@ -624,87 +630,104 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const openCropperForFile = (file: File, target: "logo" | "banner" | "item" | "category") => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCropImageSrc(reader.result);
+        setCropTarget(target);
+        setCropModalOpen(true);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      openCropperForFile(file, "logo");
+      e.target.value = "";
+    }
+  };
+
+  const handleBannerImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      openCropperForFile(file, "banner");
+      e.target.value = "";
+    }
+  };
+
+  const handleItemImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      openCropperForFile(file, "item");
+      e.target.value = "";
+    }
+  };
+
+  const handleCategoryIconUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      openCropperForFile(file, "category");
+      e.target.value = "";
+    }
+  };
+
+  const handleCropComplete = async (croppedBase64: string) => {
+    setCropModalOpen(false);
+    if (cropTarget === "logo") {
       setUploadingLogo(true);
       setLogoSuccess(false);
       try {
-        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1000, maxHeight: 1000, quality: 0.8 });
-        setLogo(compressedBase64);
+        setLogo(croppedBase64);
         setLogoSuccess(true);
-        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع شعار المطعم بنجاح!' : lang === 'tr' ? '✅ Logosu başarıyla yüklendi!' : '✅ Logo image uploaded successfully!');
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم قص ورفع شعار المطعم بنجاح!' : lang === 'tr' ? '✅ Logosu kırpıldı ve yüklendi!' : '✅ Logo cropped & uploaded!');
         setTimeout(() => setLogoSuccess(false), 4000);
         setTimeout(() => setGlobalUploadToast(null), 4000);
-      } catch (err: any) {
-        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       } finally {
         setUploadingLogo(false);
       }
-    }
-  };
-
-  const handleItemImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+    } else if (cropTarget === "banner") {
+      setUploadingBanner(true);
+      setBannerSuccess(false);
+      try {
+        setBannerImage(croppedBase64);
+        setBannerSuccess(true);
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم قص ورفع صورة الغلاف بنجاح!' : lang === 'tr' ? '✅ Kapak resmi kırpıldı ve yüklendi!' : '✅ Banner cropped & uploaded!');
+        setTimeout(() => setBannerSuccess(false), 4000);
+        setTimeout(() => setGlobalUploadToast(null), 4000);
+      } finally {
+        setUploadingBanner(false);
+      }
+    } else if (cropTarget === "item") {
       setUploadingItemImage(true);
       setItemImageSuccess(false);
       try {
-        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.8 });
-        setItemImage(compressedBase64);
+        setItemImage(croppedBase64);
         setItemImageSuccess(true);
-        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع صورة الطبق بنجاح!' : lang === 'tr' ? '✅ Yemek resmi başarıyla yüklendi!' : '✅ Dish image uploaded successfully!');
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم قص ورفع صورة الطبق بنجاح!' : lang === 'tr' ? '✅ Yemek resmi kırpıldı ve yüklendi!' : '✅ Dish image cropped & uploaded!');
         setTimeout(() => setItemImageSuccess(false), 4000);
         setTimeout(() => setGlobalUploadToast(null), 4000);
-      } catch (err: any) {
-        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       } finally {
         setUploadingItemImage(false);
       }
-    }
-  };
-
-  const handleCategoryIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+    } else if (cropTarget === "category") {
       setUploadingCatIcon(true);
       setCatIconSuccess(false);
       try {
-        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 500, maxHeight: 500, quality: 0.8 });
-        setNewCatIcon(compressedBase64);
+        setNewCatIcon(croppedBase64);
         setCatIconSuccess(true);
-        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع صورة القسم بنجاح!' : lang === 'tr' ? '✅ Kategori simgesi başarıyla yüklendi!' : '✅ Category image uploaded successfully!');
+        setGlobalUploadToast(lang === 'ar' ? '✅ تم قص ورفع صورة القسم بنجاح!' : lang === 'tr' ? '✅ Kategori resmi kırpıldı ve yüklendi!' : '✅ Category image cropped & uploaded!');
         setTimeout(() => setCatIconSuccess(false), 4000);
         setTimeout(() => setGlobalUploadToast(null), 4000);
-      } catch (err: any) {
-        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
       } finally {
         setUploadingCatIcon(false);
       }
     }
   };
 
-  const handleBannerImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setUploadingBanner(true);
-      setBannerSuccess(false);
-      try {
-        const compressedBase64 = await compressAndProcessImage(file, { maxWidth: 1600, maxHeight: 1000, quality: 0.8 });
-        setBannerImage(compressedBase64);
-        setBannerSuccess(true);
-        setGlobalUploadToast(lang === 'ar' ? '✅ تم رفع صورة غلاف المنيو بنجاح!' : lang === 'tr' ? '✅ Menü kapak resmi başarıyla yüklendi!' : '✅ Menu banner uploaded successfully!');
-        setTimeout(() => setBannerSuccess(false), 4000);
-        setTimeout(() => setGlobalUploadToast(null), 4000);
-      } catch (err: any) {
-        alert(err.message || (lang === 'ar' ? 'فشل في معالجة الصورة.' : 'Failed to process image.'));
-      } finally {
-        setUploadingBanner(false);
-      }
-    }
-  };
-
-  // Analytics Data
+    // Analytics Data
   const categoryChartData = categories.map((cat) => {
     const catItems = items.filter(i => i.categoryId === cat.id);
     return {
@@ -2375,6 +2398,28 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Image Cropper Modal */}
+      <ImageCropModal
+        isOpen={cropModalOpen}
+        imageSrc={cropImageSrc}
+        aspectRatio={
+          cropTarget === "banner" ? 2.5 : cropTarget === "item" ? 1.33 : 1
+        }
+        cropShape={cropTarget === "logo" ? "round" : "rect"}
+        title={
+          cropTarget === "logo"
+            ? (lang === 'ar' ? "قص وتحديد حجم شعار المطعم 🎨" : lang === 'tr' ? "Restoran Logosunu Kırp 🎨" : "Crop Restaurant Logo 🎨")
+            : cropTarget === "banner"
+            ? (lang === 'ar' ? "قص وتحديد حجم غلاف المنيو 🖼️" : lang === 'tr' ? "Menü Kapak Resmini Kırp 🖼️" : "Crop Menu Cover Banner 🖼️")
+            : cropTarget === "item"
+            ? (lang === 'ar' ? "قص وتعديل صورة الطبق / المنتج 🍔" : lang === 'tr' ? "Yemek Resmini Kırp 🍔" : "Crop Dish Item Image 🍔")
+            : (lang === 'ar' ? "قص وتحديد صورة القسم 🍽️" : lang === 'tr' ? "Kategori Resmini Kırp 🍽️" : "Crop Category Image 🍽️")
+        }
+        lang={lang}
+        onCropComplete={handleCropComplete}
+        onClose={() => setCropModalOpen(false)}
+      />
 
       {/* ADD / EDIT CATEGORY MODAL */}
       {showCatModal && (
