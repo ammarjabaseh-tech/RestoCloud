@@ -169,6 +169,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <RestaurantLogo logo={currentTenant?.logo} />
                   </span>
                   <span className="max-w-[80px] sm:max-w-[150px] truncate font-bold">{currentTenant?.nameAr || ''}</span>
+                  {currentTenant && (
+                    <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono">
+                      <Calendar className="w-3 h-3 text-indigo-500" />
+                      {currentTenant.status === 'trial' 
+                        ? '⏳ تجريبي' 
+                        : `📅 ${Math.max(0, Math.ceil((new Date((new Date(currentTenant.subscriptionDate || currentTenant.createdAt || new Date())).getTime() + 365*24*60*60*1000).getTime() - new Date().getTime()) / (1000*60*60*24)))} يوم`
+                      }
+                    </span>
+                  )}
                   <a
                     href={getRestaurantMenuUrl()}
                     target="_blank"

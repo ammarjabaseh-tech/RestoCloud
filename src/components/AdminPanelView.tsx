@@ -761,6 +761,42 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     return diffDays > 0 ? diffDays : 0;
   };
 
+    const getSubscriptionDaysInfo = (t: Tenant) => {
+    if (t.status === 'trial') {
+      const createdDate = new Date(t.createdAt || new Date());
+      const trialEndDate = new Date(createdDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+      const diffTime = trialEndDate.getTime() - new Date().getTime();
+      const daysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+      return {
+        statusText: lang === 'ar' ? `⏳ نسخة تجريبية (${daysLeft} يوم متبقي)` : `⏳ Trial (${daysLeft} days left)`,
+        daysLeft,
+        totalDays: 14,
+        startDate: t.createdAt ? t.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+        expiryDate: trialEndDate.toISOString().split('T')[0],
+        isTrial: true,
+        isExpired: daysLeft <= 0,
+      };
+    }
+
+    const subDateStr = t.subscriptionDate || (t.createdAt ? t.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]);
+    const startDate = new Date(subDateStr);
+    const expiryDate = new Date(startDate.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const diffTime = expiryDate.getTime() - new Date().getTime();
+    const daysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+
+    return {
+      statusText: t.status === 'suspended' 
+        ? (lang === 'ar' ? '🔴 اشتراك موقوف' : '🔴 Suspended') 
+        : (lang === 'ar' ? `🟢 اشتراك نشط (متبقي ${daysLeft} يوم)` : `🟢 Active (${daysLeft} days left)`),
+      daysLeft,
+      totalDays: 365,
+      startDate: subDateStr,
+      expiryDate: expiryDate.toISOString().split('T')[0],
+      isTrial: false,
+      isExpired: daysLeft <= 0 || t.status === 'suspended',
+    };
+  };
+
   const handleMoveCategory = (idx: number, direction: number) => {
     if (!onReorderCategories) return;
     const newCats = [...categories];
@@ -824,6 +860,57 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Subscription Duration Info Widget for Tenant Admin */}
+        {(() => {
+          const subInfo = getSubscriptionDaysInfo(tenant);
+          return (
+            <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-3xs">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0 border border-indigo-500/20 shadow-2xs">
+                  <Calendar className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-black text-slate-800 dark:text-slate-200">
+                      {lang === 'ar' ? 'تفاصيل مدة الاشتراك والترخيص:' : lang === 'tr' ? 'Abonelik Süresi Detayları:' : 'Subscription Duration & License:'}
+                    </span>
+                    <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                      subInfo.isExpired 
+                        ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20' 
+                        : subInfo.daysLeft < 30 
+                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' 
+                        : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                    }`}>
+                      {subInfo.statusText}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono">
+                    <span>🗓️ {lang === 'ar' ? 'تاريخ البدء:' : 'Start:'} {subInfo.startDate}</span>
+                    <span>⌛ {lang === 'ar' ? 'تاريخ التجديد السنوي:' : 'Renewal:'} {subInfo.expiryDate}</span>
+                    <span className="font-bold text-indigo-600 dark:text-indigo-400">⚡ {lang === 'ar' ? `متبقي: ${subInfo.daysLeft} يوم` : `${subInfo.daysLeft} days remaining`}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Progress Bar */}
+              <div className="w-full sm:w-48 space-y-1.5 shrink-0">
+                <div className="flex justify-between text-[10px] text-slate-500 font-bold">
+                  <span>{lang === 'ar' ? 'نسبة المدة المتبقية' : 'Remaining Ratio'}</span>
+                  <span>{Math.round((subInfo.daysLeft / subInfo.totalDays) * 100)}%</span>
+                </div>
+                <div className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div 
+                    className={`h-full rounded-full transition-all ${
+                      subInfo.daysLeft < 30 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(5, (subInfo.daysLeft / subInfo.totalDays) * 100))}'%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Row 2: Tab Switcher (Stretches full width of the card) */}
         <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 p-1.5 rounded-2xl overflow-x-auto border border-slate-150 dark:border-slate-805/50 w-full no-scrollbar">
