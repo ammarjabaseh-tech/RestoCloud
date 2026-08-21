@@ -5,6 +5,7 @@ import { compressAndProcessImage } from "../utils/imageCompressor";
 import { TenantUsersView } from "./TenantUsersView";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from "recharts";
 import { 
+  Calendar,
   Loader2,
   CheckCircle2,
   Store, 
@@ -137,19 +138,38 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   categories,
   items,
   tables,
+  printers: initialPrinters = [],
+  cashShifts = [],
+  purchases: initialPurchases = [],
+  expenses: initialExpenses = [],
+  orders: initialOrders = [],
   onUpdateTenant,
   onAddCategory,
-  onUpdateCategory,
+  onEditCategory,
   onDeleteCategory,
+  onReorderCategories,
   onAddItem,
-  onUpdateItem,
+  onEditItem,
   onDeleteItem,
-  onUpdateTable,
   onAddTable,
   onDeleteTable,
-  onReorderCategories,
+  onAddPrinter,
+  onEditPrinter,
+  onDeletePrinter,
   lang = 'ar'
 }) => {
+  if (!tenant) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-center">
+        <div className="bg-slate-900 p-8 rounded-3xl border border-slate-800 max-w-md space-y-4 shadow-2xl">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center mx-auto text-2xl animate-pulse">
+            👨‍🍳
+          </div>
+          <h2 className="text-base font-bold text-slate-200">جاري تحميل بيانات المطعم...</h2>
+        </div>
+      </div>
+    );
+  }
   const [activeTab, setActiveTab] = useState<"menu" | "branding" | "tables" | "analytics" | "users" | "printers" | "accounting">("menu");
   const [showQRModal, setShowQRModal] = useState<boolean>(false);
   const [qrTargetTable, setQrTargetTable] = useState<number | "general">("general");

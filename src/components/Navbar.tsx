@@ -3,6 +3,7 @@ import { Tenant, ActivePortalView, TenantUser } from "../types";
 import { getThemeClasses } from "../utils/theme";
 import { RestaurantLogo } from "./RestaurantLogo";
 import { 
+  Calendar,
   Building2, 
   Store, 
   Settings, 
