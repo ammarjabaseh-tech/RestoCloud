@@ -358,6 +358,22 @@ async function initTenantUsersSchema() {
 }
 initTenantUsersSchema();
 
+app.post("/api/tenants/bulk-activate", async (req, res) => {
+  try {
+    const today = new Date().toISOString().split("T")[0];
+    const result = await pool.query(
+      `UPDATE tenants 
+       SET status = 'active', subscription_date = $1 
+       WHERE status IN ('suspended', 'pending_approval', 'pending_payment', 'trial') 
+       RETURNING id`,
+      [today]
+    );
+    res.json({ success: true, count: result.rowCount, message: "تم تفعيل وتجديد جميع الحسابات بنجاح" });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get("/api/tenants", async (req, res) => {
   try {
     await checkAndUpdateSubscriptions();

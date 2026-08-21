@@ -76,6 +76,22 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     return matchesSearch && t.status === statusFilter;
   });
 
+    const handleBulkActivate = async () => {
+    if (!confirm("هل أنت متأكد من رغبتك في تفعيل وتجديد جميع الحسابات الموقوفة والتجريبية دفعة واحدة لمدة سنة كاملة؟")) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/tenants/bulk-activate", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل تفعيل الحسابات");
+      alert(`✅ تم تفعيل وتجديد ${data.count || 0} حساباً بنجاح لمدة سنة كاملة (365 يوم)!`);
+      await onRefreshTenants();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const resetForm = () => {
     setFormData({
       nameAr: "",
@@ -376,6 +392,14 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               />
             </div>
             <button 
+              onClick={handleBulkActivate}
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-lg shadow-emerald-600/20 transition-all whitespace-nowrap cursor-pointer animate-pulse"
+              title="تفعيل وتجديد اشتراك جميع الحسابات الموقوفة دفعة واحدة لمدة سنة كاملة"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              ⚡ تفعيل وتجديد كل الحسابات الموقوفة
+            </button>
+            <button 
               onClick={() => {
                 resetForm();
                 setShowAddModal(true);
@@ -493,21 +517,31 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           {t.status === "active" && (
                             <button
                               onClick={() => handleStatusChange(t.id, "suspended")}
-                              className="p-1.5 bg-amber-500/10 border border-amber-500/20 rounded-lg text-amber-400 hover:bg-amber-500 hover:text-white transition-all cursor-pointer"
+                              className="px-2.5 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-400 hover:bg-amber-500 hover:text-white font-bold transition-all cursor-pointer flex items-center gap-1"
                               title="إيقاف مؤقت للخدمة"
                             >
-                              <Pause className="w-4 h-4" />
+                              <Pause className="w-3.5 h-3.5" />
+                              <span>إيقاف</span>
                             </button>
                           )}
                           {t.status === "suspended" && (
                             <button
                               onClick={() => handleStatusChange(t.id, "active")}
-                              className="p-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-400 hover:bg-emerald-500 hover:text-white transition-all cursor-pointer"
-                              title="إعادة تفعيل الخدمة"
+                              className="px-3 py-1.5 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-emerald-300 hover:bg-emerald-600 hover:text-white font-black transition-all cursor-pointer flex items-center gap-1 shadow-xs"
+                              title="تفعيل وتشغيل الخدمة لمدة سنة جديدة"
                             >
-                              <Play className="w-4 h-4" />
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                              <span>تشغيل الخدمة</span>
                             </button>
                           )}
+                          <button
+                            onClick={() => handleRenewSubscription(t.id)}
+                            className="px-2.5 py-1.5 bg-indigo-500/10 border border-indigo-500/20 rounded-xl text-indigo-400 hover:bg-indigo-600 hover:text-white font-bold transition-all cursor-pointer flex items-center gap-1"
+                            title="تجديد الاشتراك لمدة 365 يوم"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>تجديد 1 سنة</span>
+                          </button>
 
                           {/* General Actions */}
                           <button
@@ -996,7 +1030,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-800/80 pt-4 mt-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 border-t border-slate-800/80 pt-4 mt-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1.5">نوع الاشتراك</label>
                   <select
@@ -1020,6 +1054,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">تاريخ بداية/تجديد الاشتراك</label>
+                  <input
+                    type="date"
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950/40 py-2.5 px-3 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                    value={formData.subscriptionDate || new Date().toISOString().split("T")[0]}
+                    onChange={(e) => setFormData({ ...formData, subscriptionDate: e.target.value })}
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1.5">حالة النظام للمطعم</label>
                   <select
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2.5 px-4 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
@@ -1032,6 +1075,16 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <option value="suspended">موقوف الخدمة (Suspended)</option>
                   </select>
                 </div>
+              </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, status: "active", subscriptionDate: new Date().toISOString().split("T")[0] })}
+                  className="text-xs font-black text-emerald-300 hover:text-white flex items-center gap-1.5 bg-emerald-600/30 border border-emerald-500/40 px-4 py-2 rounded-xl cursor-pointer shadow-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>⚡ تفعيل وتجديد الاشتراك لمدة 365 يوم من اليوم</span>
+                </button>
               </div>
 
               <div className="flex gap-3 justify-end pt-4">
