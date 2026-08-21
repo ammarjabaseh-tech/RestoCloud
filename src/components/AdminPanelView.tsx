@@ -762,8 +762,32 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   };
 
     const getSubscriptionDaysInfo = (t: Tenant) => {
+    if (!t) {
+      return {
+        statusText: '',
+        daysLeft: 365,
+        totalDays: 365,
+        startDate: new Date().toISOString().split('T')[0],
+        expiryDate: new Date().toISOString().split('T')[0],
+        isTrial: false,
+        isExpired: false,
+      };
+    }
+
+    const parseDateSafe = (val: any): Date => {
+      if (!val) return new Date();
+      if (val instanceof Date && !isNaN(val.getTime())) return val;
+      const d = new Date(val);
+      return !isNaN(d.getTime()) ? d : new Date();
+    };
+
+    const formatDateSafe = (val: any): string => {
+      const d = parseDateSafe(val);
+      return d.toISOString().split('T')[0];
+    };
+
     if (t.status === 'trial') {
-      const createdDate = new Date(t.createdAt || new Date());
+      const createdDate = parseDateSafe(t.createdAt);
       const trialEndDate = new Date(createdDate.getTime() + 14 * 24 * 60 * 60 * 1000);
       const diffTime = trialEndDate.getTime() - new Date().getTime();
       const daysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
@@ -771,15 +795,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         statusText: lang === 'ar' ? `⏳ نسخة تجريبية (${daysLeft} يوم متبقي)` : `⏳ Trial (${daysLeft} days left)`,
         daysLeft,
         totalDays: 14,
-        startDate: t.createdAt ? t.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
-        expiryDate: trialEndDate.toISOString().split('T')[0],
+        startDate: formatDateSafe(t.createdAt),
+        expiryDate: formatDateSafe(trialEndDate),
         isTrial: true,
         isExpired: daysLeft <= 0,
       };
     }
 
-    const subDateStr = t.subscriptionDate || (t.createdAt ? t.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]);
-    const startDate = new Date(subDateStr);
+    const startDate = parseDateSafe(t.subscriptionDate || t.createdAt);
     const expiryDate = new Date(startDate.getTime() + 365 * 24 * 60 * 60 * 1000);
     const diffTime = expiryDate.getTime() - new Date().getTime();
     const daysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
@@ -790,8 +813,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         : (lang === 'ar' ? `🟢 اشتراك نشط (متبقي ${daysLeft} يوم)` : `🟢 Active (${daysLeft} days left)`),
       daysLeft,
       totalDays: 365,
-      startDate: subDateStr,
-      expiryDate: expiryDate.toISOString().split('T')[0],
+      startDate: formatDateSafe(startDate),
+      expiryDate: formatDateSafe(expiryDate),
       isTrial: false,
       isExpired: daysLeft <= 0 || t.status === 'suspended',
     };

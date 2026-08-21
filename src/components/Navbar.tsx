@@ -172,10 +172,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {currentTenant && (
                     <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono">
                       <Calendar className="w-3 h-3 text-indigo-500" />
-                      {currentTenant.status === 'trial' 
-                        ? '⏳ تجريبي' 
-                        : `📅 ${Math.max(0, Math.ceil((new Date((new Date(currentTenant.subscriptionDate || currentTenant.createdAt || new Date())).getTime() + 365*24*60*60*1000).getTime() - new Date().getTime()) / (1000*60*60*24)))} يوم`
-                      }
+                      {(() => {
+                        try {
+                          if (currentTenant.status === 'trial') return '⏳ تجريبي';
+                          const rawDate = currentTenant.subscriptionDate || currentTenant.createdAt;
+                          const startDate = rawDate ? new Date(rawDate) : new Date();
+                          const validStart = !isNaN(startDate.getTime()) ? startDate : new Date();
+                          const expiryDate = new Date(validStart.getTime() + 365 * 24 * 60 * 60 * 1000);
+                          const daysLeft = Math.max(0, Math.ceil((expiryDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)));
+                          return `📅 ${daysLeft} يوم`;
+                        } catch (e) {
+                          return '📅 365 يوم';
+                        }
+                      })()}
                     </span>
                   )}
                   <a
