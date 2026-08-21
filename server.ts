@@ -328,11 +328,11 @@ async function checkAndUpdateSubscriptions() {
        WHERE status = 'trial' AND created_at < NOW() - INTERVAL '14 days'`
     );
 
-    // 2. Suspend active subscriptions that have expired (> 30 days since subscription_date)
+    // 2. Suspend active subscriptions that have expired (> 365 days since subscription_date for annual plans)
     await pool.query(
       `UPDATE tenants 
        SET status = 'suspended' 
-       WHERE status = 'active' AND subscription_date < CURRENT_DATE - INTERVAL '30 days'`
+       WHERE status = 'active' AND subscription_date < CURRENT_DATE - INTERVAL '365 days'`
     );
   } catch (err: any) {
     console.error("[Auto-Billing Error]:", err.message);
@@ -476,6 +476,18 @@ app.put("/api/tenants/:id", async (req, res) => {
   // Extract password if provided
   const newPassword = fields.password;
   delete fields.password;
+
+  // Auto-renew subscription date when changing status to active if date is missing or in the past
+  if (fields.status === 'active' && !fields.subscriptionDate) {
+    fields.subscriptionDate = new Date().toISOString().split("T")[0];
+  }
+
+  // Reset trial timestamp when changing status to trial
+  if (fields.status === 'trial') {
+    try {
+      await pool.query("UPDATE tenants SET created_at = NOW() WHERE id = $1", [id]);
+    } catch (tErr) {}
+  }
 
   try {
     // If password is provided, update password_hash in both tables

@@ -46,6 +46,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     subscriptionPlan: "starter" as Tenant["subscriptionPlan"],
     subscriptionAmount: 299,
     currency: "ر.س",
+    subscriptionDate: new Date().toISOString().split("T")[0],
   });
 
   // Calculate Statistics
@@ -91,6 +92,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       subscriptionPlan: "starter",
       subscriptionAmount: 299,
       currency: "ر.س",
+      subscriptionDate: new Date().toISOString().split("T")[0],
     });
   };
 
@@ -146,12 +148,37 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const handleStatusChange = async (tenantId: string, newStatus: Tenant["status"]) => {
     setLoading(true);
     try {
+      const payload: any = { status: newStatus };
+      if (newStatus === "active") {
+        payload.subscriptionDate = new Date().toISOString().split("T")[0];
+      }
       const res = await fetch(`/api/tenants/${tenantId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error("فشل تحديث حالة المطعم");
+      await onRefreshTenants();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRenewSubscription = async (tenantId: string) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/tenants/${tenantId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "active",
+          subscriptionDate: new Date().toISOString().split("T")[0]
+        })
+      });
+      if (!res.ok) throw new Error("فشل تجديد اشتراك المطعم");
+      alert("✅ تم تجديد اشتراك المطعم وتفعيله بنجاح لمدة سنة كاملة (365 يوم)!");
       await onRefreshTenants();
     } catch (err: any) {
       alert(err.message);
@@ -193,6 +220,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       subscriptionPlan: tenant.subscriptionPlan || "starter",
       subscriptionAmount: tenant.subscriptionAmount || 299,
       currency: tenant.currency || "ر.س",
+      subscriptionDate: tenant.subscriptionDate || new Date().toISOString().split("T")[0],
     });
     setShowEditModal(true);
   };
@@ -710,7 +738,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-800/80 pt-4 mt-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 border-t border-slate-800/80 pt-4 mt-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1.5">نوع الاشتراك</label>
                   <select
@@ -734,6 +762,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">تاريخ تجديد الاشتراك</label>
+                  <input
+                    type="date"
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950/40 py-2 px-3 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                    value={formData.subscriptionDate || new Date().toISOString().split("T")[0]}
+                    onChange={(e) => setFormData({ ...formData, subscriptionDate: e.target.value })}
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1.5">حالة النظام للمطعم</label>
                   <select
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2.5 px-4 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
@@ -746,6 +783,16 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <option value="suspended">موقوف الخدمة (Suspended)</option>
                   </select>
                 </div>
+              </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, status: "active", subscriptionDate: new Date().toISOString().split("T")[0] })}
+                  className="text-xs font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>تجديد التفعيل من اليوم لسنة جديدة (365 يوم)</span>
+                </button>
               </div>
 
               <div className="flex gap-3 justify-end pt-4">
