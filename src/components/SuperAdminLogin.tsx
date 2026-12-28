@@ -35,6 +35,9 @@ export default function SuperAdminLogin({ onLoginSuccess }: SuperAdminLoginProps
         throw new Error(data.error || "البريد الإلكتروني أو كلمة المرور غير صحيحة");
       }
       if (data.isSuperAdmin) {
+        if (data.saToken) {
+          localStorage.setItem("superAdminToken", data.saToken);
+        }
         onLoginSuccess();
       } else {
         throw new Error("هذا الحساب ليس لديه صلاحيات سوبر أدمن");

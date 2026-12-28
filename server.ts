@@ -1,6 +1,9 @@
 import express from "express";
+import crypto from "crypto";
+import fs from "fs";
+import os from "os";
 import path from "path";
-import { createServer as createViteServer } from "vite";
+import { execFile } from "child_process";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
 import pool from "./db/database.js";
@@ -30,6 +33,107 @@ interface RateLimitRecord {
 
 const emailOtpRateLimit = new Map<string, RateLimitRecord>();
 const ipOtpRateLimit = new Map<string, RateLimitRecord>();
+const loginFailRateLimit = new Map<string, { count: number; resetTime: number }>();
+
+// ============================================================
+// Super Admin Session Tokens & Live Security Telemetry State
+// ============================================================
+const superAdminTokens = new Map<string, number>(); // token -> expiryMs
+const blockedIps = new Set<string>();
+
+interface SecurityEvent {
+  id: string;
+  timestamp: string;
+  type: "exploit_blocked" | "failed_login" | "brute_force_ban" | "ip_blocked" | "otp_rate_limit";
+  ip: string;
+  path: string;
+  userAgent: string;
+  detail: string;
+}
+
+const securityEvents: SecurityEvent[] = [];
+const securityCounters = {
+  blockedProbes: 0,
+  failedLogins: 0,
+  bruteForceBans: 0,
+  ipBlockedHits: 0,
+  otpRateLimits: 0,
+};
+
+function getClientIp(req: express.Request): string {
+  const fwd = (req.headers["x-forwarded-for"] as string) || "";
+  const raw = fwd ? fwd.split(",")[0].trim() : req.socket.remoteAddress || "127.0.0.1";
+  return raw.replace(/^::ffff:/, "");
+}
+
+function recordSecurityEvent(
+  type: SecurityEvent["type"],
+  req: express.Request,
+  detail: string
+) {
+  const ip = getClientIp(req);
+  if (type === "exploit_blocked") securityCounters.blockedProbes += 1;
+  else if (type === "failed_login") securityCounters.failedLogins += 1;
+  else if (type === "brute_force_ban") securityCounters.bruteForceBans += 1;
+  else if (type === "ip_blocked") securityCounters.ipBlockedHits += 1;
+  else if (type === "otp_rate_limit") securityCounters.otpRateLimits += 1;
+
+  securityEvents.unshift({
+    id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toISOString(),
+    type,
+    ip,
+    path: (req.originalUrl || req.url || "").slice(0, 160),
+    userAgent: String(req.headers["user-agent"] || "").slice(0, 120),
+    detail,
+  });
+  if (securityEvents.length > 200) securityEvents.length = 200;
+}
+
+function issueSuperAdminToken(): string {
+  const token = crypto.randomBytes(32).toString("hex");
+  superAdminTokens.set(token, Date.now() + 24 * 60 * 60 * 1000);
+  return token;
+}
+
+function requireSuperAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const token = String(req.headers["x-sa-token"] || "").trim();
+  const exp = superAdminTokens.get(token);
+  if (!token || !exp || Date.now() > exp) {
+    if (token) superAdminTokens.delete(token);
+    return res.status(401).json({ error: "انتهت جلسة السوبر أدمن أو غير مصرح بالوصول. يرجى إعادة تسجيل الدخول." });
+  }
+  next();
+}
+
+// ============================================================
+// Password Hashing Utilities (Node built-in scrypt + timingSafeEqual)
+// ============================================================
+function hashPassword(plain: string): string {
+  if (!plain) return "";
+  if (plain.startsWith("scrypt$")) return plain;
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(plain, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(plain: string, stored: string): { valid: boolean; needsUpgrade: boolean } {
+  if (!stored || !plain) return { valid: false, needsUpgrade: false };
+  if (stored.startsWith("scrypt$")) {
+    const parts = stored.split("$");
+    if (parts.length !== 3) return { valid: false, needsUpgrade: false };
+    const [, salt, hashHex] = parts;
+    const derived = crypto.scryptSync(plain, salt, 64);
+    const storedBuf = Buffer.from(hashHex, "hex");
+    if (derived.length !== storedBuf.length) return { valid: false, needsUpgrade: false };
+    return { valid: crypto.timingSafeEqual(derived, storedBuf), needsUpgrade: false };
+  }
+  const a = Buffer.from(plain, "utf8");
+  const b = Buffer.from(stored, "utf8");
+  if (a.length !== b.length) return { valid: false, needsUpgrade: false };
+  const valid = crypto.timingSafeEqual(a, b);
+  return { valid, needsUpgrade: valid };
+}
 
 const DISPOSABLE_EMAIL_DOMAINS = new Set([
   "tempmail.com", "temp-mail.org", "10minutemail.com", "guerrillamail.com",
@@ -49,6 +153,11 @@ setInterval(() => {
   for (const [ip, record] of ipOtpRateLimit.entries()) {
     if (now > record.hourlyResetTime) {
       ipOtpRateLimit.delete(ip);
+    }
+  }
+  for (const [ip, record] of loginFailRateLimit.entries()) {
+    if (now > record.resetTime) {
+      loginFailRateLimit.delete(ip);
     }
   }
 }, 15 * 60 * 1000);
@@ -107,10 +216,49 @@ async function sendOTPEmail(email: string, otp: string, actionType: "signup" | "
 }
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const isDevServer = process.argv.includes("--dev") && process.env.NODE_ENV !== "production";
 
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
+// Global Security Headers, Manual IP Blocklist & Exploit Path Blocker
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
+
+  const clientIp = getClientIp(req);
+  if (blockedIps.has(clientIp)) {
+    recordSecurityEvent("ip_blocked", req, "طلب مرفوض من عنوان IP محظور يدوياً");
+    return res.status(403).send("Forbidden");
+  }
+
+  if (!isDevServer) {
+    const url = (req.url || "").toLowerCase();
+    if (
+      url.startsWith("/@id") ||
+      url.startsWith("/@fs") ||
+      url.startsWith("/@vite") ||
+      url.startsWith("/__vite") ||
+      url.includes("__vite-browser-external") ||
+      url.includes("/.env") ||
+      url.includes("/.git") ||
+      url.endsWith(".php") ||
+      url.includes(".php?") ||
+      url.includes("wp-login") ||
+      url.includes("wp-admin")
+    ) {
+      recordSecurityEvent("exploit_blocked", req, "تم حظر محاولة استغلال/فحص ثغرة");
+      return res.status(403).send("Forbidden");
+    }
+  }
+  next();
+});
+
+app.use(express.json({ limit: "25mb" }));
+app.use(express.urlencoded({ limit: "25mb", extended: true }));
 
 // ============================================================
 // Helper: map DB row (snake_case) → frontend type (camelCase)
@@ -420,6 +568,7 @@ app.post("/api/tenants", async (req, res) => {
 
     const id = `tenant-${Date.now()}`;
     const cleanSub = subdomain?.toLowerCase().replace(/[^a-z0-9]/g, "") || id;
+    const hashedOwnerPassword = hashPassword(password || "123456");
 
     const result = await pool.query(
       `INSERT INTO tenants
@@ -429,7 +578,7 @@ app.post("/api/tenants", async (req, res) => {
        RETURNING *`,
       [id, cleanSub, nameAr || "مطعم جديد", logo || "🍽️", themeColor || "emerald", currency || 'ر.س',
        address || "الرياض، المملكة العربية السعودية", phone || "0500000000", ownerName || "صاحب المطعم",
-       ownerEmail || "", password || "", status || "trial",
+       ownerEmail || "", hashedOwnerPassword, status || "trial",
        slogan || "نكهات طازجة وجودة عالية كل يوم", `${cleanSub}_wifi_2026`,
        subscriptionPlan || "starter", subscriptionAmount || 299,
        subscriptionDate || new Date().toISOString().split("T")[0]]
@@ -444,7 +593,7 @@ app.post("/api/tenants", async (req, res) => {
           (id, tenant_id, name, email, phone, password_hash, role, status, avatar,
            can_manage_pos, can_manage_menu, can_manage_users, can_view_reports, can_manage_settings)
          VALUES ($1,$2,$3,$4,$5,$6,'owner','active','👨‍🍳',true,true,true,true,true)`,
-        [`user-${Date.now()}`, id, ownerName || "صاحب المطعم", ownerEmail.trim().toLowerCase(), phone || "0500000000", password || "123456"]
+        [`user-${Date.now()}`, id, ownerName || "صاحب المطعم", ownerEmail.trim().toLowerCase(), phone || "0500000000", hashedOwnerPassword]
       );
     }
 
@@ -506,10 +655,11 @@ app.put("/api/tenants/:id", async (req, res) => {
   }
 
   try {
-    // If password is provided, update password_hash in both tables
+    // If password is provided, hash and update password_hash in both tables
     if (newPassword) {
-      await pool.query("UPDATE tenants SET password_hash = $2 WHERE id = $1", [id, newPassword]);
-      await pool.query("UPDATE tenant_users SET password_hash = $2 WHERE tenant_id = $1 AND role = 'owner'", [id, newPassword]);
+      const hashedNewPassword = hashPassword(newPassword);
+      await pool.query("UPDATE tenants SET password_hash = $2 WHERE id = $1", [id, hashedNewPassword]);
+      await pool.query("UPDATE tenant_users SET password_hash = $2 WHERE tenant_id = $1 AND role = 'owner'", [id, hashedNewPassword]);
     }
 
     // Build dynamic SET clause
@@ -784,13 +934,31 @@ app.post("/api/auth/login-otp", async (req, res) => {
 });
 
 // ============================================================
-// AUTHENTICATION LOGIN
+// AUTHENTICATION LOGIN (with Brute-Force Protection + Scrypt)
 // ============================================================
 app.post("/api/auth/login", async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ error: "يرجى إدخال البريد الإلكتروني وكلمة المرور" });
   }
+
+  const clientIp = getClientIp(req);
+  const now = Date.now();
+  const failRec = loginFailRateLimit.get(clientIp);
+  if (failRec && now < failRec.resetTime && failRec.count >= 15) {
+    recordSecurityEvent("brute_force_ban", req, `حظر مؤقت لتجاوز 15 محاولة دخول فاشلة (${email})`);
+    return res.status(429).json({ error: "⚠️ تم حظر محاولات الدخول مؤقتاً لكثرة المحاولات الخاطئة. يرجى المحاولة بعد 15 دقيقة." });
+  }
+
+  const recordLoginFailure = () => {
+    recordSecurityEvent("failed_login", req, `محاولة دخول فاشلة للبريد: ${String(email).slice(0, 60)}`);
+    const existing = loginFailRateLimit.get(clientIp);
+    if (!existing || now >= existing.resetTime) {
+      loginFailRateLimit.set(clientIp, { count: 1, resetTime: now + 15 * 60 * 1000 });
+    } else {
+      existing.count += 1;
+    }
+  };
 
   const cleanEmail = email.trim().toLowerCase();
 
@@ -799,28 +967,52 @@ app.post("/api/auth/login", async (req, res) => {
   const saPass = process.env.SUPER_ADMIN_PASSWORD || "admin123";
 
   if (
-    (cleanEmail === saEmail && password === saPass) ||
+    (cleanEmail === saEmail && verifyPassword(password, saPass).valid) ||
     (cleanEmail === "sa" && password === "sa" && saEmail === "admin@restocloud.app" && saPass === "admin123")
   ) {
+    loginFailRateLimit.delete(clientIp);
+    const saToken = issueSuperAdminToken();
     return res.json({
       isSuperAdmin: true,
+      saToken,
       message: "تم تسجيل الدخول بنجاح كسوبر أدمن"
     });
   }
 
   try {
     await checkAndUpdateSubscriptions();
-    // 2. Check Tenant Users (Staff)
+    // 2. Check Tenant Users (Staff) with scrypt & automatic upgrade from legacy plaintext
     const userResult = await pool.query(
-      "SELECT * FROM tenant_users WHERE LOWER(email) = $1 AND password_hash = $2",
-      [cleanEmail, password]
+      "SELECT * FROM tenant_users WHERE LOWER(email) = $1",
+      [cleanEmail]
     );
 
-    if (userResult.rows.length === 0) {
+    let dbUser: any = null;
+    let shouldUpgradeHash = false;
+    for (const row of userResult.rows) {
+      const check = verifyPassword(password, row.password_hash);
+      if (check.valid) {
+        dbUser = row;
+        shouldUpgradeHash = check.needsUpgrade;
+        break;
+      }
+    }
+
+    if (!dbUser) {
+      recordLoginFailure();
       return res.status(401).json({ error: "البريد الإلكتروني أو كلمة المرور غير صحيحة" });
     }
 
-    const dbUser = userResult.rows[0];
+    if (shouldUpgradeHash) {
+      const upgraded = hashPassword(password);
+      await pool.query("UPDATE tenant_users SET password_hash = $2 WHERE id = $1", [dbUser.id, upgraded]);
+      if (dbUser.role === "owner") {
+        await pool.query("UPDATE tenants SET password_hash = $2 WHERE id = $1", [dbUser.tenant_id, upgraded]);
+      }
+    }
+
+    loginFailRateLimit.delete(clientIp);
+
     if (dbUser.status !== "active") {
       return res.status(403).json({ error: "حساب المستخدم هذا موقوف أو غير نشط" });
     }
@@ -884,13 +1076,14 @@ app.post("/api/tenants/:tenantId/users", async (req, res) => {
 
   try {
     const cleanEmail = email.trim().toLowerCase();
+    const hashedUserPass = hashPassword(password || "123456");
     const result = await pool.query(
       `INSERT INTO tenant_users
         (id, tenant_id, name, email, phone, password_hash, role, status, avatar,
          can_manage_pos, can_manage_menu, can_manage_users, can_view_reports, can_manage_settings,
          can_access_waiter, can_access_delivery)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-      [`user-${Date.now()}`, tenantId, name.trim(), cleanEmail, phone || "", password || "123456", role || "cashier",
+      [`user-${Date.now()}`, tenantId, name.trim(), cleanEmail, phone || "", hashedUserPass, role || "cashier",
        avatar || (role === "owner" ? "👨‍🍳" : role === "manager" ? "👔" : role === "cashier" ? "🖥️" : role === "delivery" ? "🛵" : "🍽️"),
        perms.canManagePOS, perms.canManageMenu, perms.canManageUsers, perms.canViewReports, perms.canManageSettings,
        perms.canAccessWaiter ?? false, perms.canAccessDelivery ?? false]
@@ -909,6 +1102,7 @@ app.put("/api/users/:id", async (req, res) => {
   const f = req.body;
   try {
     const cleanEmail = f.email ? f.email.trim().toLowerCase() : undefined;
+    const hashedPassword = f.password ? hashPassword(f.password) : undefined;
     const result = await pool.query(
       `UPDATE tenant_users SET
         name = COALESCE($2, name),
@@ -925,7 +1119,7 @@ app.put("/api/users/:id", async (req, res) => {
         can_access_waiter = COALESCE($13, can_access_waiter),
         can_access_delivery = COALESCE($14, can_access_delivery)
        WHERE id = $1 RETURNING *`,
-      [id, f.name, cleanEmail, f.phone, f.password, f.role, f.status,
+      [id, f.name, cleanEmail, f.phone, hashedPassword, f.role, f.status,
        f.permissions?.canManagePOS, f.permissions?.canManageMenu,
        f.permissions?.canManageUsers, f.permissions?.canViewReports,
        f.permissions?.canManageSettings, f.permissions?.canAccessWaiter,
@@ -1986,23 +2180,292 @@ app.get("/api/export/postgresql", async (req, res) => {
 });
 
 // ============================================================
-// VITE DEV / PRODUCTION
+// SERVER HEALTH & SECURITY MONITORING API (Super Admin Only)
 // ============================================================
-if (process.env.NODE_ENV !== "production") {
-  createViteServer({
-    server: { middlewareMode: true },
-    appType: "spa",
-  }).then((vite) => {
-    app.use(vite.middlewares);
-    app.listen(PORT, "0.0.0.0", () => {
-      console.log(`🚀 RestoCloud Multi-Tenant POS Server running on http://localhost:${PORT}`);
+function runCmdSafe(cmd: string, args: string[], timeoutMs = 2000): Promise<{ ok: boolean; stdout: string }> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: timeoutMs }, (err, stdout) => {
+      if (err) return resolve({ ok: false, stdout: String(stdout || "").trim() });
+      resolve({ ok: true, stdout: String(stdout || "").trim() });
+    });
+  });
+}
+
+let prevCpuTimes: { idle: number; total: number } | null = null;
+function getCpuUsagePercent(): number {
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.irq + cpu.times.idle;
+  }
+  let percent = 0;
+  if (prevCpuTimes) {
+    const idleDiff = idle - prevCpuTimes.idle;
+    const totalDiff = total - prevCpuTimes.total;
+    if (totalDiff > 0) {
+      percent = Math.round(((totalDiff - idleDiff) / totalDiff) * 100);
+    }
+  } else {
+    const load1 = os.loadavg()[0] || 0;
+    percent = Math.min(100, Math.round((load1 / Math.max(1, cpus.length)) * 100));
+  }
+  prevCpuTimes = { idle, total };
+  return Math.max(0, Math.min(100, percent));
+}
+
+app.get("/api/admin/server-monitor", requireSuperAdmin, async (_req, res) => {
+  try {
+    const isLinux = process.platform === "linux";
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const usedMem = totalMem - freeMem;
+    const memPercent = Math.round((usedMem / totalMem) * 100);
+    const nodeMem = process.memoryUsage();
+    const cpuPercent = getCpuUsagePercent();
+    const cpus = os.cpus();
+    let currentUser = "unknown";
+    try {
+      currentUser = os.userInfo().username;
+    } catch {}
+
+    // 1. Disk usage (Linux df -k /)
+    let disk = { totalGb: 0, usedGb: 0, freeGb: 0, percent: 0, available: false };
+    if (isLinux) {
+      const dfRes = await runCmdSafe("df", ["-k", "/"]);
+      if (dfRes.ok) {
+        const lines = dfRes.stdout.split("\n");
+        if (lines.length >= 2) {
+          const cols = lines[1].trim().split(/\s+/);
+          const totalKb = Number(cols[1]) || 0;
+          const usedKb = Number(cols[2]) || 0;
+          const availKb = Number(cols[3]) || 0;
+          if (totalKb > 0) {
+            disk = {
+              totalGb: Number((totalKb / 1024 / 1024).toFixed(1)),
+              usedGb: Number((usedKb / 1024 / 1024).toFixed(1)),
+              freeGb: Number((availKb / 1024 / 1024).toFixed(1)),
+              percent: Math.round((usedKb / totalKb) * 100),
+              available: true,
+            };
+          }
+        }
+      }
+    }
+
+    // 2. PostgreSQL live health, latency, size & active connections
+    const dbStart = Date.now();
+    let dbHealth = {
+      status: "offline" as "online" | "offline",
+      latencyMs: 0,
+      sizeMb: 0,
+      activeConnections: 0,
+      tenantsCount: 0,
+      ordersCount: 0,
+    };
+    try {
+      const dbRes = await pool.query(`
+        SELECT
+          pg_database_size(current_database()) AS db_size,
+          (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS conns,
+          (SELECT count(*) FROM tenants) AS tenants_cnt,
+          (SELECT count(*) FROM orders) AS orders_cnt
+      `);
+      const row = dbRes.rows[0] || {};
+      dbHealth = {
+        status: "online",
+        latencyMs: Date.now() - dbStart,
+        sizeMb: Number(((Number(row.db_size) || 0) / 1024 / 1024).toFixed(2)),
+        activeConnections: Number(row.conns) || 0,
+        tenantsCount: Number(row.tenants_cnt) || 0,
+        ordersCount: Number(row.orders_cnt) || 0,
+      };
+    } catch {}
+
+    // 3. Linux Services Health (Nginx, Fail2Ban, UFW)
+    const services = {
+      node: {
+        status: "online",
+        pid: process.pid,
+        user: currentUser,
+        isRoot: currentUser === "root",
+        mode: isDevServer ? "development (VITE ACTIVE!)" : "production",
+        viteDisabled: !isDevServer,
+        nodeVersion: process.version,
+      },
+      nginx: { status: isLinux ? "unknown" : "n/a" },
+      fail2ban: { status: isLinux ? "unknown" : "n/a", bannedTotal: null as number | null, jails: [] as string[] },
+      ufw: { status: isLinux ? "unknown" : "n/a" },
+    };
+
+    if (isLinux) {
+      const [nginxRes, f2bRes, ufwRes] = await Promise.all([
+        runCmdSafe("systemctl", ["is-active", "nginx"]),
+        runCmdSafe("systemctl", ["is-active", "fail2ban"]),
+        runCmdSafe("systemctl", ["is-active", "ufw"]),
+      ]);
+      services.nginx.status = nginxRes.stdout === "active" ? "online" : nginxRes.stdout || "inactive";
+      services.fail2ban.status = f2bRes.stdout === "active" ? "online" : f2bRes.stdout || "inactive";
+      services.ufw.status = ufwRes.stdout === "active" ? "online" : ufwRes.stdout || "inactive";
+
+      if (services.fail2ban.status === "online") {
+        const f2bStatus = await runCmdSafe("fail2ban-client", ["status"]);
+        if (f2bStatus.ok) {
+          const jailMatch = f2bStatus.stdout.match(/Jail list:\s*(.+)/);
+          if (jailMatch) {
+            const jails = jailMatch[1].split(",").map((j) => j.trim()).filter(Boolean);
+            services.fail2ban.jails = jails;
+            let totalBanned = 0;
+            for (const jail of jails) {
+              const jRes = await runCmdSafe("fail2ban-client", ["status", jail]);
+              const m = jRes.stdout.match(/Currently banned:\s*(\d+)/);
+              if (m) totalBanned += Number(m[1]) || 0;
+            }
+            services.fail2ban.bannedTotal = totalBanned;
+          }
+        }
+      }
+    }
+
+    // 4. Automated Backups Monitor (/var/backups/restocloud)
+    const backupDir = process.env.BACKUP_DIR || "/var/backups/restocloud";
+    let backups: { name: string; sizeMb: number; createdAt: string }[] = [];
+    try {
+      if (fs.existsSync(backupDir)) {
+        backups = fs
+          .readdirSync(backupDir)
+          .filter((f) => f.endsWith(".sql.gz") || f.endsWith(".sql"))
+          .map((name) => {
+            const stat = fs.statSync(path.join(backupDir, name));
+            return {
+              name,
+              sizeMb: Number((stat.size / 1024 / 1024).toFixed(2)),
+              createdAt: stat.mtime.toISOString(),
+            };
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .slice(0, 10);
+      }
+    } catch {}
+
+    const latestBackupFresh =
+      backups.length > 0 && Date.now() - new Date(backups[0].createdAt).getTime() < 48 * 60 * 60 * 1000;
+
+    // 5. Active brute-force temporary lockouts
+    const now = Date.now();
+    const activeFailIps: { ip: string; attempts: number; locked: boolean; expiresInMin: number }[] = [];
+    for (const [ip, rec] of loginFailRateLimit.entries()) {
+      if (now < rec.resetTime) {
+        activeFailIps.push({
+          ip,
+          attempts: rec.count,
+          locked: rec.count >= 15,
+          expiresInMin: Math.max(1, Math.ceil((rec.resetTime - now) / 60000)),
+        });
+      }
+    }
+
+    // 6. Security Checklist & Overall Score
+    const checks = [
+      { id: "vite_disabled", label: "تعطيل خادم Vite التطويري في الإنتاج", ok: !isDevServer, weight: 25 },
+      { id: "non_root", label: "تشغيل التطبيق بمستخدم محدود (غير root)", ok: currentUser !== "root", weight: 20 },
+      { id: "db_online", label: "اتصال قاعدة بيانات PostgreSQL آمن ونشط", ok: dbHealth.status === "online", weight: 15 },
+      { id: "fail2ban", label: "نظام حظر المتسللين Fail2Ban نشط", ok: !isLinux || services.fail2ban.status === "online", weight: 15 },
+      { id: "ufw", label: "الجدار الناري UFW مفعّل", ok: !isLinux || services.ufw.status === "online", weight: 15 },
+      { id: "backups", label: "نسخ احتياطي حديث لقاعدة البيانات (آخر 48 ساعة)", ok: latestBackupFresh, weight: 10 },
+    ];
+    const securityScore = checks.reduce((sum, c) => sum + (c.ok ? c.weight : 0), 0);
+
+    res.json({
+      timestamp: new Date().toISOString(),
+      system: {
+        hostname: os.hostname(),
+        platform: `${os.type()} ${os.release()}`,
+        uptimeSec: Math.floor(os.uptime()),
+        processUptimeSec: Math.floor(process.uptime()),
+        cpuCores: cpus.length,
+        cpuModel: cpus[0]?.model || "CPU",
+        cpuPercent,
+        loadAvg: os.loadavg().map((n) => Number(n.toFixed(2))),
+        memory: {
+          totalGb: Number((totalMem / 1024 / 1024 / 1024).toFixed(2)),
+          usedGb: Number((usedMem / 1024 / 1024 / 1024).toFixed(2)),
+          freeGb: Number((freeMem / 1024 / 1024 / 1024).toFixed(2)),
+          percent: memPercent,
+          nodeHeapMb: Number((nodeMem.heapUsed / 1024 / 1024).toFixed(1)),
+          nodeRssMb: Number((nodeMem.rss / 1024 / 1024).toFixed(1)),
+        },
+        disk,
+      },
+      database: dbHealth,
+      services,
+      backups: {
+        directory: backupDir,
+        fresh: latestBackupFresh,
+        list: backups,
+      },
+      security: {
+        score: securityScore,
+        checks,
+        counters: securityCounters,
+        blockedIps: Array.from(blockedIps),
+        activeFailIps,
+        recentEvents: securityEvents.slice(0, 50),
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/admin/security/block-ip", requireSuperAdmin, (req, res) => {
+  const ip = String(req.body?.ip || "").trim().replace(/^::ffff:/, "");
+  if (!ip || ip === "127.0.0.1" || ip === "::1") {
+    return res.status(400).json({ error: "عنوان IP غير صالح للحظر" });
+  }
+  blockedIps.add(ip);
+  res.json({ success: true, blockedIps: Array.from(blockedIps) });
+});
+
+app.post("/api/admin/security/unblock-ip", requireSuperAdmin, (req, res) => {
+  const ip = String(req.body?.ip || "").trim().replace(/^::ffff:/, "");
+  blockedIps.delete(ip);
+  loginFailRateLimit.delete(ip);
+  res.json({ success: true, blockedIps: Array.from(blockedIps) });
+});
+
+app.post("/api/admin/security/clear-events", requireSuperAdmin, (_req, res) => {
+  securityEvents.length = 0;
+  res.json({ success: true });
+});
+
+// ============================================================
+// VITE DEV / PRODUCTION (Production is ALWAYS the safe default)
+// ============================================================
+if (isDevServer) {
+  import("vite").then(({ createServer: createViteServer }) => {
+    createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    }).then((vite) => {
+      app.use(vite.middlewares);
+      // Bind dev server to localhost (127.0.0.1) ONLY so Vite dev middleware is NEVER exposed publicly
+      app.listen(PORT, "127.0.0.1", () => {
+        console.log(`🚀 RestoCloud Local Dev Server running on http://127.0.0.1:${PORT}`);
+      });
     });
   });
 } else {
   const distPath = path.join(process.cwd(), "dist");
+  const indexHtml = path.join(distPath, "index.html");
+  if (!fs.existsSync(indexHtml)) {
+    console.warn("⚠️ dist/index.html not found! Run `npm run build` before starting in production.");
+  }
   app.use(express.static(distPath));
-  app.get("*", (_req, res) => res.sendFile(path.join(distPath, "index.html")));
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`🚀 Production Server running on port ${PORT}`);
+  app.get("*", (_req, res) => res.sendFile(indexHtml));
+  const listenHost = process.env.HOST || "0.0.0.0";
+  app.listen(PORT, listenHost, () => {
+    console.log(`🚀 RestoCloud Production Server running on http://${listenHost}:${PORT} (Vite disabled)`);
   });
 }

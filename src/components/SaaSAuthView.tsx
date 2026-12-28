@@ -319,6 +319,9 @@ export const SaaSAuthView: React.FC<SaaSAuthViewProps> = ({
         if (!res.ok) throw new Error(data.error || t.loginFail);
 
         if (data.isSuperAdmin) {
+          if (data.saToken) {
+            localStorage.setItem("superAdminToken", data.saToken);
+          }
           onLoginSuccess(true);
         } else {
           onLoginSuccess(false, data.user, data.tenant);

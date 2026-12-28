@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { Tenant, ThemeColor } from "../types";
 import { RestaurantLogo } from "./RestaurantLogo";
+import { ServerMonitorView } from "./ServerMonitorView";
 import { 
   Store, Check, X, Pause, Play, Trash2, Plus, Edit, Search, 
   DollarSign, ExternalLink, ShieldAlert, Award, Calendar, Phone, 
-  MapPin, Globe, Grid, AlertCircle, RefreshCw
+  MapPin, Globe, Grid, AlertCircle, RefreshCw, Activity
 } from "lucide-react";
 
 interface SuperAdminDashboardProps {
@@ -20,6 +21,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   onRefreshTenants,
   onVisitTenant
 }) => {
+  const [activeMainTab, setActiveMainTab] = useState<"tenants" | "monitor">("tenants");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
@@ -304,9 +306,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             <button 
               onClick={() => {
                 localStorage.removeItem("isSuperAdmin");
+                localStorage.removeItem("superAdminToken");
                 onSelectView("landing_page");
               }}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 border border-slate-800 bg-slate-900/50 hover:bg-slate-800/50 transition-colors"
+              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 border border-slate-800 bg-slate-900/50 hover:bg-slate-800/50 transition-colors cursor-pointer"
             >
               خروج من لوحة التحكم
             </button>
@@ -316,6 +319,43 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 relative z-10">
         
+        {/* Main Section Switcher: Tenants vs Live Server & Security Monitor */}
+        <div className="flex flex-wrap items-center gap-2 bg-slate-900/50 border border-slate-800/80 p-1.5 rounded-2xl w-fit">
+          <button
+            onClick={() => setActiveMainTab("tenants")}
+            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+              activeMainTab === "tenants"
+                ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
+                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
+            }`}
+          >
+            <Store className="w-4 h-4" />
+            <span>إدارة المطاعم والاشتراكات ({stats.total})</span>
+          </button>
+          <button
+            onClick={() => setActiveMainTab("monitor")}
+            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+              activeMainTab === "monitor"
+                ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/20"
+                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
+            }`}
+          >
+            <Activity className="w-4 h-4" />
+            <span>مراقبة السيرفر والأمان المباشرة</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+          </button>
+        </div>
+
+        {activeMainTab === "monitor" ? (
+          <ServerMonitorView
+            onRequireRelogin={() => {
+              localStorage.removeItem("isSuperAdmin");
+              localStorage.removeItem("superAdminToken");
+              onSelectView("super_admin_login");
+            }}
+          />
+        ) : (
+        <>
         {/* Statistics Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-sm">
@@ -575,6 +615,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           )}
         </div>
+        </>
+        )}
       </main>
 
       {/* Add Tenant Modal */}
