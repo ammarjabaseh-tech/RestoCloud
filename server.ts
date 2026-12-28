@@ -742,7 +742,7 @@ app.post("/api/auth/send-otp", async (req, res) => {
   }
 
   // 2. Client IP & Rate Limiting Checks
-  const clientIp = (req.headers["x-forwarded-for"] as string || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
+  const clientIp = getClientIp(req);
   const now = Date.now();
 
   // 2a. Per-IP Rate Limit (Max 10 OTP requests / hour per IP)
@@ -819,7 +819,7 @@ app.post("/api/auth/send-otp", async (req, res) => {
       }
     }
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     await pool.query(
@@ -857,12 +857,22 @@ app.post("/api/auth/send-otp", async (req, res) => {
       });
     }
 
+    if (!emailSent && !isDevServer) {
+      await pool.query(
+        "DELETE FROM tenant_otps WHERE LOWER(email) = $1 AND action_type = $2",
+        [cleanEmail, actionType]
+      );
+      return res.status(503).json({
+        error: "تعذر إرسال رمز التحقق إلى بريدك الإلكتروني حالياً. يرجى المحاولة بعد قليل أو التواصل مع الدعم الفني."
+      });
+    }
+
     res.json({
       success: true,
       simulated: !emailSent,
       message: emailSent 
         ? "تم إرسال رمز التحقق إلى بريدك الإلكتروني بنجاح" 
-        : `[محاكاة] تم توليد رمز التحقق: ${otpCode} (يرجى ضبط إعدادات SMTP على السيرفر لتفعيل الإرسال الفعلي)`
+        : `[محاكاة - تطوير محلي فقط] رمز التحقق: ${otpCode}`
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
