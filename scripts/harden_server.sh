@@ -40,15 +40,19 @@ systemctl enable --now unattended-upgrades || true
 # 2. Configure Firewall (UFW) - Allow ONLY 22, 80, 443
 # ------------------------------------------------------------------------------
 echo "[2/7] Configuring UFW firewall..."
-ufw default deny incoming
-ufw default allow outgoing
-ufw allow 22/tcp comment 'SSH'
-ufw allow 80/tcp comment 'HTTP'
-ufw allow 443/tcp comment 'HTTPS'
-ufw deny 3000/tcp comment 'Block direct Node.js access'
-ufw deny 5432/tcp comment 'Block direct PostgreSQL access'
-ufw --force enable
-ufw status numbered
+if ufw default deny incoming && \
+   ufw default allow outgoing && \
+   ufw allow 22/tcp comment 'SSH' && \
+   ufw allow 80/tcp comment 'HTTP' && \
+   ufw allow 443/tcp comment 'HTTPS' && \
+   ufw deny 3000/tcp comment 'Block direct Node.js access' && \
+   ufw deny 5432/tcp comment 'Block direct PostgreSQL access' && \
+   ufw --force enable; then
+  ufw status numbered
+else
+  echo "⚠️ UFW could not apply iptables rules inside this LXC container."
+  echo "   Please enable the Proxmox VE Firewall for this container instead (allow TCP 22, 80, 443 only)."
+fi
 
 # ------------------------------------------------------------------------------
 # 3. Configure Fail2Ban (SSH + Nginx Exploit Scanners)
@@ -81,8 +85,8 @@ maxretry = 3
 bantime  = 24h
 EOF
 
-systemctl enable --now fail2ban
-systemctl restart fail2ban
+systemctl enable fail2ban || true
+systemctl restart fail2ban || echo "⚠️ Fail2Ban failed to start (check LXC firewall capabilities / journalctl -u fail2ban)."
 
 # ------------------------------------------------------------------------------
 # 4. Harden Nginx (Rate Limits, Security Headers, Block Exploit Paths)
@@ -112,7 +116,7 @@ add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
-client_max_body_size 15M;
+client_max_body_size 25M;
 limit_conn rc_conn 40;
 
 # Immediately block Vite dev internals, PHP probes, and sensitive hidden files
@@ -187,7 +191,7 @@ if [[ -d "$NEW_APP_DIR" ]]; then
   fi
 
   # Rebuild and launch as non-root user
-  su - "$APP_USER" -c "cd '${NEW_APP_DIR}' && npm install --save-dev vite@latest && npm run build && NODE_ENV=production HOST=127.0.0.1 pm2 start dist/server.cjs --name restocloud && pm2 save"
+  su - "$APP_USER" -c "cd '${NEW_APP_DIR}' && npm install --save-dev vite@^6 && npm run build && NODE_ENV=production HOST=127.0.0.1 pm2 start dist/server.cjs --name restocloud && pm2 save"
   su - "$APP_USER" -c "pm2 install pm2-logrotate" || true
 
   # Configure PM2 systemd startup for non-root user
